@@ -1,10 +1,10 @@
 """ORIGIN Video Saver: save authorized YouTube streams without re-encoding."""
-import os, re, time, secrets, shutil, tempfile, threading, hmac, base64
+import os, re, time, secrets, shutil, tempfile, threading
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -13,8 +13,6 @@ import yt_dlp
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 root=Path(tempfile.gettempdir())/"origin-video-saver"
 root.mkdir(exist_ok=True)
-password=os.environ.get("SITE_PASSWORD","")
-username=os.environ.get("SITE_USERNAME","admin")
 max_bytes=int(os.environ.get("MAX_DOWNLOAD_BYTES","1073741824"))
 jobs={}
 lock=threading.RLock()
@@ -33,17 +31,6 @@ def canonical(raw):
     else: v=""
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}",v): raise ValueError("単体のYouTube動画URLを指定してください")
     return "https://www.youtube.com/watch?v="+v,v
-@app.middleware("http")
-async def auth(request:Request,call_next):
-    if request.url.path=="/health": return await call_next(request)
-    if not password: return JSONResponse({"detail":"管理者がパスワードを設定するまで利用できません。"},503)
-    try:
-        a=request.headers.get("authorization","")
-        if not a.startswith("Basic "): raise ValueError()
-        u,p=base64.b64decode(a[6:],validate=True).decode().split(":",1)
-        if hmac.compare_digest(u.encode(),username.encode()) and hmac.compare_digest(p.encode(),password.encode()): return await call_next(request)
-    except (ValueError,UnicodeError): pass
-    return JSONResponse({"detail":"認証が必要です。"},401,headers={"WWW-Authenticate":'Basic realm="ORIGIN PRIVATE"'})
 @app.get("/health")
 def health(): return {"status":"ok"}
 def options(): return {"quiet":True,"no_warnings":True,"noplaylist":True,"socket_timeout":25,"retries":2}
